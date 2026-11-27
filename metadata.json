@@ -1,0 +1,8 @@
+{
+  "name": "Gridwork – Learn to Code & Technical Interview Prep",
+  "description": "Interactive browser-based coding workspace and technical interview guide covering C, C++, Java, Python, and JavaScript with live exercises, universal core concepts, language checklists, quick revision matrix, and role-based study roadmaps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
