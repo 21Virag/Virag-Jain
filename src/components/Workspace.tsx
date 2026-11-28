@@ -9,6 +9,7 @@ import { BrandMark } from './StippleBrand';
 import { PracticeView } from './PracticeView';
 import { InterviewGuideView } from './InterviewGuideView';
 import { ReferenceView } from './ReferenceView';
+import { AuthButton } from './AuthButton';
 
 interface WorkspaceProps {
   lang: LangId;
@@ -179,10 +180,12 @@ export const Workspace: React.FC<WorkspaceProps> = ({
               onClick={onToggleTheme}
               aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
               title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="w-9 h-9 rounded-lg border border-[var(--gw-line)] bg-[var(--gw-card)] text-[var(--gw-soft)] hover:text-[var(--gw-ink)] hover:border-[var(--gw-line2)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-[var(--gw-line)] bg-[var(--gw-card)] text-[var(--gw-soft)] hover:text-[var(--gw-ink)] hover:border-[var(--gw-line2)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+
+            <AuthButton compact />
           </div>
         </div>
       </header>

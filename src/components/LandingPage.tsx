@@ -8,18 +8,21 @@ import {
 import { LANG_META, LANG_ORDER } from '../data/lessons';
 import type { LangId, WorkspaceMode } from '../types/gridwork';
 import { BrandMark, HorizonCanvas, StippleOrb } from './StippleBrand';
+import { AuthButton } from './AuthButton';
+import { ShowreelSection } from './ShowreelSection';
 
 interface LandingPageProps {
   activeLang: LangId;
   isDark: boolean;
   onOpenWorkspace: (mode?: WorkspaceMode, lang?: LangId) => void;
+  onOpenShowreel: () => void;
   onToggleTheme: () => void;
 }
 
 const FAQ_ITEMS = [
   {
     q: 'Do I need to install anything or create an account?',
-    a: 'No. Everything runs right in your browser. Your code edits, completed lessons, checklist progress, and known Q&As save automatically in local storage on your device.',
+    a: 'No. Everything runs right in your browser with automatic local saving, and you can optionally sign in with Google anytime to keep your lessons, code edits, and interview checklists synced across devices.',
   },
   {
     q: 'Which programming languages are included?',
@@ -47,6 +50,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   activeLang,
   isDark,
   onOpenWorkspace,
+  onOpenShowreel,
   onToggleTheme,
 }) => {
   const [vignetteKey, setVignetteKey] = useState(0);
@@ -72,46 +76,50 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     <div className="min-h-screen flex flex-col bg-[var(--gw-paper)] text-[var(--gw-ink)]">
       {/* 3-Zone Sticky Navigation Bar */}
       <header className="sticky top-0 z-30 bg-[var(--gw-paper)]/88 backdrop-blur-md border-b border-[var(--gw-line)]">
-        <div className="max-w-[1120px] mx-auto px-5 sm:px-7 h-[64px] flex items-center justify-between gap-4">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-7 h-[64px] flex items-center justify-between gap-2 sm:gap-4">
           <a
             href="#top"
-            className="inline-flex items-center gap-2.5 font-display font-bold text-[18px] tracking-[-0.025em] text-[var(--gw-ink)] no-underline"
+            className="inline-flex items-center gap-2 sm:gap-2.5 font-display font-bold text-[17px] sm:text-[18px] tracking-[-0.025em] text-[var(--gw-ink)] no-underline shrink-0"
           >
-            <BrandMark className="w-[26px] h-[26px]" />
+            <BrandMark className="w-[24px] h-[24px] sm:w-[26px] sm:h-[26px]" />
             <span>Gridwork</span>
           </a>
 
-          <nav aria-label="Primary" className="hidden md:flex items-center gap-7 text-[14px] font-medium">
-            <a href="#how" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline">
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-6 text-[14px] font-medium">
+            <a href="#showreel" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline whitespace-nowrap shrink-0">
+              Showreel
+            </a>
+            <a href="#how" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline whitespace-nowrap shrink-0">
               How it works
             </a>
-            <a href="#blueprint" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline">
-              Interview Blueprint
+            <a href="#blueprint" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline whitespace-nowrap shrink-0">
+              Blueprint
             </a>
-            <a href="#comparison" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline">
+            <a href="#comparison" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline whitespace-nowrap shrink-0">
               5-Language Matrix
             </a>
-            <a href="#faq" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline">
+            <a href="#faq" className="text-[var(--gw-soft)] hover:text-[var(--gw-ink)] transition-colors no-underline whitespace-nowrap shrink-0">
               FAQ
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onToggleTheme}
               aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-              className="w-9 h-9 rounded-lg border border-[var(--gw-line)] bg-[var(--gw-card)] text-[var(--gw-soft)] hover:text-[var(--gw-ink)] hover:border-[var(--gw-line2)] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-lg border border-[var(--gw-line)] bg-[var(--gw-card)] text-[var(--gw-soft)] hover:text-[var(--gw-ink)] hover:border-[var(--gw-line2)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+            <AuthButton />
             <button
               type="button"
               onClick={() => onOpenWorkspace('learn', activeLang)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13.5px] font-semibold bg-[var(--gw-btn)] text-[var(--gw-on-btn)] hover:opacity-95 transition-opacity cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 sm:px-4 rounded-lg text-[13px] sm:text-[13.5px] font-semibold bg-[var(--gw-btn)] text-[var(--gw-on-btn)] hover:opacity-95 transition-opacity cursor-pointer whitespace-nowrap"
             >
-              Start coding
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Start coding</span>
+              <ArrowRight className="w-3.5 h-3.5 hidden sm:inline-block" />
             </button>
           </div>
         </div>
@@ -182,6 +190,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
         </section>
+
+        {/* 15-SECOND MOTION GRAPHICS SHOWREEL */}
+        <ShowreelSection onOpenFullStudio={onOpenShowreel} />
 
         {/* HOW IT WORKS — 3 ANIMATED VIGNETTES */}
         <section id="how" className="border-t border-[var(--gw-line)] py-16 sm:py-20">
@@ -613,6 +624,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="hover:text-[var(--gw-ink)] transition-colors cursor-pointer"
             >
               Concepts
+            </button>
+            <button
+              type="button"
+              onClick={onOpenShowreel}
+              className="hover:text-[var(--gw-ink)] transition-colors cursor-pointer"
+            >
+              Showreel
             </button>
             <button
               type="button"

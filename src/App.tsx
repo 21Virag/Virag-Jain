@@ -1,7 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LandingPage } from './components/LandingPage';
+import { ShowreelPlayer } from './components/ShowreelPlayer';
 import { Workspace } from './components/Workspace';
+import { useAuth } from './context/AuthContext';
 import { findLessonIndex, LESSON_BANK } from './data/lessons';
+import {
+  saveChecklistItem,
+  saveLessonProgress,
+  saveWorkspacePreferences,
+  syncWorkspaceState,
+} from './lib/api';
 import type {
   ExperienceLevel,
   JobRole,
@@ -77,11 +85,14 @@ function loadInitialState(): PersistedState {
   }
 }
 
-function getInitialView(): 'landing' | 'workspace' {
+type AppView = 'landing' | 'workspace' | 'showreel';
+
+function getInitialView(): AppView {
   if (typeof window === 'undefined') return 'landing';
   const params = new URLSearchParams(window.location.search);
   if (params.get('autostart') === '1') return 'workspace';
   const hash = window.location.hash.replace('#', '');
+  if (hash === 'showreel-studio') return 'showreel';
   if (hash === 'learn' || hash === 'guide' || hash === 'concepts' || hash === 'qa') {
     return 'workspace';
   }
@@ -97,14 +108,28 @@ function getInitialModeOverride(): WorkspaceMode | null {
   return null;
 }
 
+function extractLangFromLessonKey(key: string, fallback: LangId): LangId {
+  const [prefix] = key.split(':');
+  return isValidLang(prefix) ? prefix : fallback;
+}
+
 export default function App() {
+  const { user, getToken } = useAuth();
+
   const [state, setState] = useState<PersistedState>(() => {
     const base = loadInitialState();
     const override = getInitialModeOverride();
     return override ? { ...base, mode: override } : base;
   });
 
-  const [view, setView] = useState<'landing' | 'workspace'>(getInitialView);
+  const [view, setView] = useState<AppView>(getInitialView);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const syncedUidRef = useRef<string | null>(null);
+  const codeDebounceRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const prefsDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const systemPrefersDark =
     typeof window !== 'undefined' &&
@@ -112,12 +137,10 @@ export default function App() {
 
   const isDark = state.theme === 'dark' || (state.theme === '' && Boolean(systemPrefersDark));
 
-  // Sync dark class on <html>
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
   }, [isDark]);
 
-  // Persist to localStorage
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -126,11 +149,54 @@ export default function App() {
     }
   }, [state]);
 
-  // Listen for browser back/forward hash changes
+  useEffect(() => {
+    return () => {
+      for (const timer of Object.values(codeDebounceRef.current)) {
+        clearTimeout(timer);
+      }
+      if (prefsDebounceRef.current) {
+        clearTimeout(prefsDebounceRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      syncedUidRef.current = null;
+      return;
+    }
+    if (syncedUidRef.current === user.uid) return;
+
+    let cancelled = false;
+    const syncOnSignIn = async () => {
+      try {
+        const token = await getToken();
+        if (!token || cancelled) return;
+        const merged = await syncWorkspaceState(token, stateRef.current);
+        if (cancelled) return;
+        syncedUidRef.current = user.uid;
+        const hashOverride = getInitialModeOverride();
+        setState({
+          ...merged,
+          mode: hashOverride ?? merged.mode,
+        });
+      } catch (error) {
+        console.error('Failed to sync workspace state on sign-in:', error);
+      }
+    };
+
+    void syncOnSignIn();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, getToken]);
+
   useEffect(() => {
     const onHashChange = () => {
       const hash = window.location.hash.replace('#', '');
-      if (hash === 'learn' || hash === 'guide' || hash === 'concepts' || hash === 'qa') {
+      if (hash === 'showreel-studio') {
+        setView('showreel');
+      } else if (hash === 'learn' || hash === 'guide' || hash === 'concepts' || hash === 'qa') {
         setState((prev) => ({ ...prev, mode: hash }));
         setView('workspace');
       } else if (hash === '' || hash === 'home' || hash === 'top') {
@@ -141,19 +207,54 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
+  const persistPreferences = (nextState: PersistedState) => {
+    if (!user || syncedUidRef.current !== user.uid) return;
+    if (prefsDebounceRef.current) {
+      clearTimeout(prefsDebounceRef.current);
+    }
+    prefsDebounceRef.current = setTimeout(() => {
+      void (async () => {
+        try {
+          const token = await getToken();
+          if (!token) return;
+          await saveWorkspacePreferences(token, {
+            lang: nextState.lang,
+            mode: nextState.mode,
+            role: nextState.role,
+            level: nextState.level,
+            theme: nextState.theme,
+            cur: nextState.cur,
+          });
+        } catch (error) {
+          console.error('Failed to persist preferences:', error);
+        }
+      })();
+    }, 350);
+  };
+
   const openWorkspace = (mode?: WorkspaceMode, lang?: LangId) => {
     const nextMode = mode ?? state.mode;
     const nextLang = lang ?? state.lang;
-    setState((prev) => ({
-      ...prev,
-      mode: nextMode,
-      lang: nextLang,
-    }));
+    setState((prev) => {
+      const next = { ...prev, mode: nextMode, lang: nextLang };
+      persistPreferences(next);
+      return next;
+    });
     setView('workspace');
     try {
       window.history.replaceState(null, '', `#${nextMode}`);
     } catch {
-      // ignore history errors in sandboxed iframes
+      // ignore
+    }
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const openShowreelStudio = () => {
+    setView('showreel');
+    try {
+      window.history.replaceState(null, '', '#showreel-studio');
+    } catch {
+      // ignore
     }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
@@ -169,18 +270,28 @@ export default function App() {
   };
 
   const toggleTheme = () => {
-    setState((prev) => ({
-      ...prev,
-      theme: isDark ? 'light' : 'dark',
-    }));
+    const nextTheme: 'light' | 'dark' = isDark ? 'light' : 'dark';
+    setState((prev) => {
+      const next: PersistedState = { ...prev, theme: nextTheme };
+      persistPreferences(next);
+      return next;
+    });
   };
 
   const handleChangeLang = (lang: LangId) => {
-    setState((prev) => ({ ...prev, lang }));
+    setState((prev) => {
+      const next = { ...prev, lang };
+      persistPreferences(next);
+      return next;
+    });
   };
 
   const handleChangeMode = (mode: WorkspaceMode) => {
-    setState((prev) => ({ ...prev, mode }));
+    setState((prev) => {
+      const next = { ...prev, mode };
+      persistPreferences(next);
+      return next;
+    });
     try {
       window.history.replaceState(null, '', `#${mode}`);
     } catch {
@@ -193,10 +304,12 @@ export default function App() {
     setState((prev) => {
       const maxIdx = LESSON_BANK[prev.lang].length - 1;
       const clamped = Math.max(0, Math.min(index, maxIdx));
-      return {
+      const next: PersistedState = {
         ...prev,
         cur: { ...prev.cur, [prev.lang]: clamped },
       };
+      persistPreferences(next);
+      return next;
     });
   };
 
@@ -205,6 +318,23 @@ export default function App() {
       ...prev,
       code: { ...prev.code, [key]: value },
     }));
+
+    if (!user) return;
+    if (codeDebounceRef.current[key]) {
+      clearTimeout(codeDebounceRef.current[key]);
+    }
+    const lang = extractLangFromLessonKey(key, stateRef.current.lang);
+    codeDebounceRef.current[key] = setTimeout(() => {
+      void (async () => {
+        try {
+          const token = await getToken();
+          if (!token) return;
+          await saveLessonProgress(token, { lessonKey: key, lang, code: value });
+        } catch (error) {
+          console.error('Failed to save lesson code:', error);
+        }
+      })();
+    }, 600);
   };
 
   const handleMarkDone = (key: string) => {
@@ -212,6 +342,24 @@ export default function App() {
       ...prev,
       done: { ...prev.done, [key]: true },
     }));
+
+    if (!user) return;
+    const lang = extractLangFromLessonKey(key, stateRef.current.lang);
+    const currentCode = stateRef.current.code[key];
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        await saveLessonProgress(token, {
+          lessonKey: key,
+          lang,
+          code: currentCode,
+          completed: true,
+        });
+      } catch (error) {
+        console.error('Failed to save lesson completion:', error);
+      }
+    })();
   };
 
   const handleResetLesson = (key: string) => {
@@ -220,34 +368,87 @@ export default function App() {
       delete nextCode[key];
       return { ...prev, code: nextCode };
     });
+
+    if (codeDebounceRef.current[key]) {
+      clearTimeout(codeDebounceRef.current[key]);
+      delete codeDebounceRef.current[key];
+    }
+
+    if (!user) return;
+    const lang = extractLangFromLessonKey(key, stateRef.current.lang);
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        await saveLessonProgress(token, { lessonKey: key, lang, code: '' });
+      } catch (error) {
+        console.error('Failed to reset lesson code:', error);
+      }
+    })();
   };
 
   const handleToggleKnown = (key: string) => {
+    const nextVal = !stateRef.current.known[key];
     setState((prev) => ({
       ...prev,
-      known: { ...prev.known, [key]: !prev.known[key] },
+      known: { ...prev.known, [key]: nextVal },
     }));
+
+    if (!user) return;
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        await saveChecklistItem(token, {
+          itemType: 'known',
+          itemKey: key,
+          checked: nextVal,
+        });
+      } catch (error) {
+        console.error('Failed to save known item:', error);
+      }
+    })();
   };
 
   const handleToggleTopic = (topicId: string) => {
+    const nextVal = !stateRef.current.checkedTopics[topicId];
     setState((prev) => ({
       ...prev,
       checkedTopics: {
         ...prev.checkedTopics,
-        [topicId]: !prev.checkedTopics[topicId],
+        [topicId]: nextVal,
       },
     }));
+
+    if (!user) return;
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        await saveChecklistItem(token, {
+          itemType: 'topic',
+          itemKey: topicId,
+          checked: nextVal,
+        });
+      } catch (error) {
+        console.error('Failed to save checklist topic:', error);
+      }
+    })();
   };
 
   const handleOpenPracticeLesson = (targetLang: LangId, lessonId?: string) => {
-    setState((prev) => ({
-      ...prev,
-      lang: targetLang,
-      mode: 'learn',
-      cur: lessonId
-        ? { ...prev.cur, [targetLang]: findLessonIndex(targetLang, lessonId) }
-        : prev.cur,
-    }));
+    setState((prev) => {
+      const next: PersistedState = {
+        ...prev,
+        lang: targetLang,
+        mode: 'learn',
+        cur: lessonId
+          ? { ...prev.cur, [targetLang]: findLessonIndex(targetLang, lessonId) }
+          : prev.cur,
+      };
+      persistPreferences(next);
+      return next;
+    });
     try {
       window.history.replaceState(null, '', '#learn');
     } catch {
@@ -255,6 +456,26 @@ export default function App() {
     }
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   };
+
+  const handleChangeRole = (role: JobRole) => {
+    setState((prev) => {
+      const next = { ...prev, role };
+      persistPreferences(next);
+      return next;
+    });
+  };
+
+  const handleChangeLevel = (level: ExperienceLevel) => {
+    setState((prev) => {
+      const next = { ...prev, level };
+      persistPreferences(next);
+      return next;
+    });
+  };
+
+  if (view === 'showreel') {
+    return <ShowreelPlayer onBackHome={backHome} />;
+  }
 
   if (view === 'workspace') {
     return (
@@ -279,8 +500,8 @@ export default function App() {
         onResetLesson={handleResetLesson}
         onToggleKnown={handleToggleKnown}
         onToggleTopic={handleToggleTopic}
-        onChangeRole={(role) => setState((prev) => ({ ...prev, role }))}
-        onChangeLevel={(level) => setState((prev) => ({ ...prev, level }))}
+        onChangeRole={handleChangeRole}
+        onChangeLevel={handleChangeLevel}
         onToggleTheme={toggleTheme}
       />
     );
@@ -291,6 +512,7 @@ export default function App() {
       activeLang={state.lang}
       isDark={isDark}
       onOpenWorkspace={openWorkspace}
+      onOpenShowreel={openShowreelStudio}
       onToggleTheme={toggleTheme}
     />
   );
